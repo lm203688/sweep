@@ -42,6 +42,8 @@ final class SweepGame: ObservableObject {
     private(set) var haloAngle: Double = 0
     private(set) var shake: Double = 0
     private(set) var fusionPulse: Double = 0
+    /// Screenshot fixtures hold their authored state instead of simulating.
+    private(set) var frozen = false
 
     var bestScore: Int = 0
     var runs: Int = 0
@@ -130,7 +132,7 @@ final class SweepGame: ObservableObject {
     // MARK: Tick
 
     func tick(dt: Double) {
-        guard phase == .running else { return }
+        guard phase == .running, !frozen else { return }
         let step = min(dt, 1.0 / 30.0)
         elapsed += step
         score = kills * 30 + Int(elapsed * 5)
@@ -490,6 +492,8 @@ final class SweepGame: ObservableObject {
     func previewMid() {
         reset(fieldName: "2026-12-13", seed: 42)
         elapsed = 96
+        patchIndex = 2
+        frozen = true
         wave = 4
         kills = 47
         score = kills * 30 + Int(elapsed * 5)
