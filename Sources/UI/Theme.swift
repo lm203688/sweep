@@ -3,8 +3,8 @@ import SwiftUI
 // MARK: - Desk theme
 //
 // Same bench as Field Notes, Drift and Intake: black ground, thin rules,
-// monospaced labels. Stack runs cooler — the subject is a live surface, so the
-// accent is the signal cyan rather than warm paper.
+// monospaced labels. Sweep runs hot — an arena under load, so the accent is
+// field cyan with alarm red reserved for shield loss.
 
 enum Ink {
     static let ground = Color(red: 0.024, green: 0.027, blue: 0.031)

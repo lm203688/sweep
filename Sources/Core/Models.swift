@@ -1,144 +1,295 @@
 import SwiftUI
 
-// MARK: - Runes
-//
-// Four kinds of error. A rune is only a colour and a mark; the rules live in
-// the board, not on the block.
+// MARK: - Field geometry
 
-enum Rune: String, CaseIterable, Codable, Hashable {
-    case signal
-    case latent
-    case fault
-    case nulled
+/// Everything in the arena is expressed in normalized 0...1 space so the same
+/// simulation renders on any screen size.
+struct Vec2: Equatable {
+    var x: Double
+    var y: Double
 
-    var label: String {
-        switch self {
-        case .signal: return "SIGNAL"
-        case .latent: return "LATENT"
-        case .fault: return "FAULT"
-        case .nulled: return "NULL"
-        }
+    static let zero = Vec2(x: 0, y: 0)
+
+    var length: Double { (x * x + y * y).squareRoot() }
+
+    func distance(to other: Vec2) -> Double {
+        let dx = x - other.x
+        let dy = y - other.y
+        return (dx * dx + dy * dy).squareRoot()
     }
 
-    var color: Color {
+    func normalized() -> Vec2 {
+        let l = length
+        guard l > 0.000001 else { return .zero }
+        return Vec2(x: x / l, y: y / l)
+    }
+
+    static func + (a: Vec2, b: Vec2) -> Vec2 { Vec2(x: a.x + b.x, y: a.y + b.y) }
+    static func - (a: Vec2, b: Vec2) -> Vec2 { Vec2(x: a.x - b.x, y: a.y - b.y) }
+    static func * (a: Vec2, s: Double) -> Vec2 { Vec2(x: a.x * s, y: a.y * s) }
+}
+
+// MARK: - Probes (the player's weapons)
+
+enum ProbeKind: String, CaseIterable, Identifiable {
+    case tracer = "TRACER"
+    case split = "SPLIT"
+    case spine = "SPINE"
+    case halo = "HALO"
+
+    var id: String { rawValue }
+
+    var tint: Color {
         switch self {
-        case .signal: return Color(red: 0.42, green: 0.95, blue: 1.0)
-        case .latent: return Color(red: 1.0, green: 0.78, blue: 0.42)
-        case .fault: return Color(red: 1.0, green: 0.37, blue: 0.64)
-        case .nulled: return Color(red: 0.81, green: 0.79, blue: 0.73)
+        case .tracer: return Palette.signal
+        case .split: return Palette.patch
+        case .spine: return Palette.warn
+        default: return Palette.quiet
         }
     }
 
     var glyph: String {
         switch self {
-        case .signal: return "waveform.path"
-        case .latent: return "diamond"
-        case .fault: return "xmark"
-        case .nulled: return "square"
+        case .tracer: return "arrow.up.right"
+        case .split: return "arrow.triangle.branch"
+        case .spine: return "line.diagonal"
+        default: return "circle.dashed"
         }
     }
 
-    static func from(_ symbol: Character) -> Rune? {
-        switch symbol {
-        case "S": return .signal
-        case "L": return .latent
-        case "F": return .fault
-        case "N": return .nulled
-        default: return nil
+    var note: String {
+        switch self {
+        case .tracer: return "Single hard shot"
+        case .split: return "Twin shots, short reach"
+        case .spine: return "Pierces three errors"
+        default: return "Orbits and grinds"
         }
     }
 }
 
-// MARK: - Geometry
+struct Probe: Identifiable, Equatable {
+    let id: Int
+    var kind: ProbeKind
+    var level: Int          // 1...3
+    var cooldown: Double    // seconds until next shot
 
-struct GridPoint: Hashable {
-    let x: Int
-    let y: Int
-}
-
-struct Piece: Identifiable, Hashable {
-    let id = UUID()
-    let cells: [GridPoint]
-    let rune: Rune
-    let width: Int
-    let height: Int
-
-    init(cells: [GridPoint], rune: Rune) {
-        self.cells = cells
-        self.rune = rune
-        self.width = (cells.map { $0.x }.max() ?? 0) + 1
-        self.height = (cells.map { $0.y }.max() ?? 0) + 1
+    var interval: Double {
+        switch kind {
+        case .tracer: return 0.62 - Double(level) * 0.09
+        case .split: return 0.78 - Double(level) * 0.10
+        case .spine: return 0.95 - Double(level) * 0.12
+        default: return 0.42 - Double(level) * 0.05
+        }
     }
 
-    /// The shape catalogue. Eleven small shapes plus the two-heavy ones; the
-    /// 3x2 slab shows up rarely because it eats a third of the board.
-    static let catalogue: [[GridPoint]] = [
-        [GridPoint(x: 0, y: 0)],
-        [GridPoint(x: 0, y: 0), GridPoint(x: 1, y: 0)],
-        [GridPoint(x: 0, y: 0), GridPoint(x: 0, y: 1)],
-        [GridPoint(x: 0, y: 0), GridPoint(x: 1, y: 0), GridPoint(x: 2, y: 0)],
-        [GridPoint(x: 0, y: 0), GridPoint(x: 0, y: 1), GridPoint(x: 0, y: 2)],
-        [GridPoint(x: 0, y: 0), GridPoint(x: 1, y: 0), GridPoint(x: 0, y: 1), GridPoint(x: 1, y: 1)],
-        [GridPoint(x: 0, y: 0), GridPoint(x: 1, y: 0), GridPoint(x: 2, y: 0), GridPoint(x: 2, y: 1)],
-        [GridPoint(x: 0, y: 1), GridPoint(x: 1, y: 1), GridPoint(x: 2, y: 1), GridPoint(x: 2, y: 0)],
-        [GridPoint(x: 0, y: 0), GridPoint(x: 1, y: 0), GridPoint(x: 0, y: 1)],
-        [GridPoint(x: 0, y: 0), GridPoint(x: 1, y: 0), GridPoint(x: 1, y: 1)],
-        [GridPoint(x: 1, y: 0), GridPoint(x: 0, y: 1), GridPoint(x: 1, y: 1)],
-        [GridPoint(x: 0, y: 0), GridPoint(x: 0, y: 1), GridPoint(x: 1, y: 1)],
-        [GridPoint(x: 0, y: 0), GridPoint(x: 1, y: 0), GridPoint(x: 2, y: 0), GridPoint(x: 1, y: 1)],
-        [GridPoint(x: 0, y: 1), GridPoint(x: 1, y: 1), GridPoint(x: 1, y: 0), GridPoint(x: 1, y: 2)],
-        [GridPoint(x: 0, y: 0), GridPoint(x: 0, y: 1), GridPoint(x: 1, y: 1), GridPoint(x: 1, y: 2)],
-        [GridPoint(x: 1, y: 0), GridPoint(x: 1, y: 1), GridPoint(x: 0, y: 1), GridPoint(x: 0, y: 2)],
-        [GridPoint(x: 0, y: 0), GridPoint(x: 1, y: 0), GridPoint(x: 2, y: 0),
-         GridPoint(x: 0, y: 1), GridPoint(x: 1, y: 1), GridPoint(x: 2, y: 1)],
-        [GridPoint(x: 0, y: 0), GridPoint(x: 1, y: 0), GridPoint(x: 1, y: 1), GridPoint(x: 2, y: 1)]
-    ]
+    var damage: Double {
+        switch kind {
+        case .tracer: return 1.0 + Double(level) * 0.45
+        case .split: return 0.7 + Double(level) * 0.35
+        case .spine: return 0.9 + Double(level) * 0.40
+        default: return 0.25 + Double(level) * 0.18
+        }
+    }
+}
+
+// MARK: - Errors (the enemies)
+
+enum ErrorKind: String, CaseIterable {
+    case syntax
+    case timer
+    case drift
+    case nullref
+
+    var tint: Color {
+        switch self {
+        case .syntax: return Palette.warn
+        case .timer: return Palette.patch
+        case .drift: return Palette.signal
+        default: return Palette.quiet
+        }
+    }
+
+    var glyph: String {
+        switch self {
+        case .syntax: return "xmark"
+        case .timer: return "hourglass.bottomhalf.filled"
+        case .drift: return "arrow.left.arrow.right"
+        default: return "questionmark"
+        }
+    }
+
+    var radius: Double {
+        switch self {
+        case .syntax: return 0.022
+        case .timer: return 0.020
+        case .drift: return 0.026
+        default: return 0.019
+        }
+    }
+
+    var speed: Double {
+        switch self {
+        case .syntax: return 0.055
+        case .timer: return 0.072
+        case .drift: return 0.038
+        default: return 0.061
+        }
+    }
+
+    var hp: Double {
+        switch self {
+        case .syntax: return 1.4
+        case .timer: return 1.0
+        case .drift: return 3.2
+        default: return 1.2
+        }
+    }
+}
+
+struct ErrorBody: Identifiable {
+    let id: Int
+    var kind: ErrorKind
+    var pos: Vec2
+    var vel: Vec2
+    var hp: Double
+    var age: Double
+    var wobble: Double
+}
+
+// MARK: - Shots, orbs and sparks
+
+struct Dart: Identifiable {
+    let id: Int
+    var pos: Vec2
+    var vel: Vec2
+    var damage: Double
+    var pierce: Int
+    var tint: Color
+    var life: Double
+}
+
+struct Orb: Identifiable {
+    let id: Int
+    var kind: ProbeKind
+    var pos: Vec2
+    var drift: Vec2
+    var age: Double
+}
+
+struct Spark: Identifiable {
+    let id: Int
+    var pos: Vec2
+    var vel: Vec2
+    var age: Double
+    var life: Double
+    var tint: Color
+}
+
+// MARK: - Patches (the between-wave choices)
+
+enum PatchKind: String, CaseIterable, Identifiable {
+    case fireRate
+    case damage
+    case shield
+    case magnet
+    case extraProbe
+    case fuse
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .fireRate: return "Faster clocks"
+        case .damage: return "Sharper probes"
+        case .shield: return "One more shield"
+        case .magnet: return "Field pull"
+        case .extraProbe: return "Spawn a probe"
+        case .fuse: return "Deep fusion"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .fireRate: return "All probes fire 15% sooner."
+        case .damage: return "+20% probe damage for this run."
+        case .shield: return "Restores one shield, up to six."
+        case .magnet: return "Orbs drift toward you from further out."
+        case .extraProbe: return "Adds a random probe at level one."
+        case .fuse: return "Your weakest probe gains a level."
+        }
+    }
+
+    var glyph: String {
+        switch self {
+        case .fireRate: return "timer"
+        case .damage: return "bolt.fill"
+        case .shield: return "shield.lefthalf.filled"
+        case .magnet: return "target"
+        case .extraProbe: return "plus.circle"
+        case .fuse: return "square.stack.3d.up"
+        }
+    }
 }
 
 // MARK: - Determinism
 
-struct StackRandom: RandomNumberGenerator {
+/// Small deterministic generator so a run can be replayed from a seed.
+struct SweepRandom {
     private var state: UInt64
 
     init(seed: UInt64) {
-        state = seed == 0 ? 0x9E37_79B9_7F4A_7C15 : seed
+        state = seed == 0 ? 0x9E3779B97F4A7C15 : seed
     }
 
     mutating func next() -> UInt64 {
-        state &+= 0x9E37_79B9_7F4A_7C15
+        state &+= 0x9E3779B97F4A7C15
         var z = state
-        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
         return z ^ (z >> 31)
+    }
+
+    mutating func unit() -> Double {
+        Double(next() % 1_000_000) / 1_000_000.0
+    }
+
+    mutating func range(_ lo: Double, _ hi: Double) -> Double {
+        lo + unit() * (hi - lo)
+    }
+
+    mutating func int(_ lo: Int, _ hi: Int) -> Int {
+        guard hi > lo else { return lo }
+        return lo + Int(next() % UInt64(hi - lo + 1))
     }
 }
 
-enum StackSeed {
-    /// FNV-1a, same construction as the prototypes so the web build and the
-    /// native build hand out the same daily grid.
-    static func hash(_ text: String) -> UInt64 {
-        var h: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in Array(text.utf8) {
-            h ^= UInt64(byte)
-            h = h &* 0x0000_0100_0000_01B3
+enum SweepSeed {
+    /// FNV-1a over the calendar day, so every player meets the same field today.
+    static func dayKey(for date: Date = Date(), calendar: Calendar = .current) -> String {
+        let comps = calendar.dateComponents([.year, .month, .day], from: date)
+        let day = String(format: "%04d-%02d-%02d", comps.year ?? 2026, comps.month ?? 1, comps.day ?? 1)
+        return day
+    }
+
+    static func value(for key: String) -> UInt64 {
+        var hash: UInt64 = 0xcbf29ce484222325
+        for scalar in key.unicodeScalars {
+            hash ^= UInt64(scalar.value)
+            hash = hash &* 0x100000001b3
         }
-        return h
+        return hash
     }
+}
 
-    static func dayKey(for date: Date = Date()) -> String {
-        let fmt = DateFormatter()
-        fmt.dateFormat = "yyyy-MM-dd"
-        fmt.timeZone = TimeZone(identifier: "UTC")
-        fmt.locale = Locale(identifier: "en_US_POSIX")
-        return fmt.string(from: date)
-    }
+// MARK: - Palette
 
-    static func dailySeed(dayKey: String) -> UInt64 {
-        hash("STACK" + dayKey)
-    }
-
-    static func hex(_ seed: UInt64) -> String {
-        let text = String(seed, radix: 16, uppercase: true)
-        return String(text.suffix(6))
-    }
+enum Palette {
+    static let ink = Ink.ground
+    static let face = Ink.panel
+    static let rule = Ink.rule
+    static let signal = Ink.accent
+    static let patch = Ink.latent
+    static let warn = Color(red: 1.0, green: 0.38, blue: 0.46)
+    static let quiet = Color(red: 0.72, green: 0.75, blue: 0.80)
+    static let paper = Ink.body
 }

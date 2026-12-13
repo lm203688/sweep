@@ -3,13 +3,10 @@ import SwiftUI
 // MARK: - Entry
 
 @main
-struct StackApp: App {
-    @StateObject private var progress = StackProgress()
-
+struct SweepApp: App {
     var body: some Scene {
         WindowGroup {
             DeskRoot()
-                .environmentObject(progress)
                 .preferredColorScheme(.dark)
                 .tint(Ink.accent)
         }
@@ -39,15 +36,22 @@ struct DeskRoot: View {
 
 struct PreviewRoute: View {
     let name: String
+    @StateObject private var game = SweepGame()
 
     var body: some View {
         switch name {
-        case "play":
-            PlayView(game: StackGame.previewMid())
-        case "verdict":
-            PlayView(game: StackGame.previewFinished())
-        case "daily":
-            PlayView(game: StackGame(daily: StackSeed.dayKey()))
+        case "run":
+            RunView(game: game)
+                .onAppear { game.previewMid() }
+        case "choice":
+            RunView(game: game)
+                .onAppear { game.previewChoice() }
+        case "clear":
+            RunView(game: game)
+                .onAppear { game.previewClear() }
+        case "lost":
+            RunView(game: game)
+                .onAppear { game.previewLost() }
         default:
             HomeView()
         }
@@ -57,23 +61,19 @@ struct PreviewRoute: View {
 // MARK: - Home
 
 struct HomeView: View {
-    @EnvironmentObject private var progress: StackProgress
-    @State private var session: Session?
+    @StateObject private var game = SweepGame()
+    @State private var showRun = false
+    @State private var lastRun: Int = ProgressStore.best
 
-    struct Session: Identifiable {
-        let id = UUID()
-        let game: StackGame
-    }
-
-    private var dayKey: String { StackSeed.dayKey() }
+    private var dayKey: String { SweepSeed.dayKey() }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 20) {
                 masthead
-                dailyCard
-                endlessCard
-                runeLegend
+                beginCard
+                probeLegend
+                errorLegend
                 rules
                 footer
             }
@@ -82,135 +82,120 @@ struct HomeView: View {
             .padding(.bottom, 30)
         }
         .background(Ink.ground)
-        .fullScreenCover(item: $session) { item in
-            PlayView(game: item.game) { session = nil }
+        .fullScreenCover(isPresented: $showRun) {
+            RunView(game: game) { showRun = false }
+        }
+        .onChange(of: showRun) { _, running in
+            if running {
+                game.startRun(dayKey: dayKey)
+            } else {
+                lastRun = ProgressStore.best
+            }
         }
     }
 
     private var masthead: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("STACK")
-                .font(Face.mono(32, weight: .bold))
-                .tracking(3)
+        VStack(alignment: .leading, spacing: 6) {
+            Text("SWEEP")
+                .font(Face.mono(34, weight: .bold))
+                .tracking(1)
                 .foregroundStyle(Ink.body)
-            Text("COMPILE ERRORS · ARCHIVE SURFACE")
-                .font(Face.label(10))
-                .tracking(2)
-                .foregroundStyle(Ink.dim)
-            SheetRule().padding(.top, 4)
-            HStack(spacing: 18) {
-                stat("\(progress.bestDaily)", "BEST DAILY")
-                stat("\(progress.bestEndless)", "BEST ENDLESS")
-                stat("\(progress.daysOpened)", "DAYS OPEN")
-            }
-            .padding(.top, 6)
+            Caption(text: "Compile Errors · Barrage surface")
+            SheetRule()
+                .padding(.top, 8)
         }
     }
 
-    private func stat(_ value: String, _ label: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value)
-                .font(Face.mono(17, weight: .medium))
-                .foregroundStyle(Ink.body)
-            Text(label)
-                .font(Face.label(9))
-                .tracking(1.2)
-                .foregroundStyle(Ink.dim)
-        }
-    }
-
-    private var dailyCard: some View {
-        let todayScore = progress.score(for: dayKey)
-        return Button {
-            session = Session(game: StackGame(daily: dayKey))
+    private var beginCard: some View {
+        Button {
+            Tap.settle()
+            showRun = true
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Caption(text: "Daily grid")
+                    Caption(text: "Field " + String(format: "%02d", 1))
                     Spacer()
-                    Text(todayScore.map { "\($0)" } ?? "NEW")
-                        .font(Face.label(10))
-                        .foregroundStyle(todayScore == nil ? Ink.accent : Ink.ok)
+                    Caption(text: "Three minutes")
+                        .foregroundStyle(Ink.accent)
                 }
-                Text(dayKey)
-                    .font(Face.mono(20, weight: .semibold))
-                    .foregroundStyle(Ink.body)
-                Text("One board, one seed, same blocks for every player today.")
-                    .font(Face.label(11))
+                Text("BEGIN RUN")
+                    .font(Face.mono(22, weight: .semibold))
+                    .foregroundStyle(Ink.accent)
+                Text("Move anywhere on the field. Probes fire on their own and fuse when two of a kind meet.")
+                    .font(Face.mono(12))
                     .foregroundStyle(Ink.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Ink.panelLift)
-            .overlay(Rectangle().stroke(Ink.accent.opacity(0.5), lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var endlessCard: some View {
-        Button {
-            session = Session(game: StackGame(endless: UInt64(Date().timeIntervalSince1970)))
-        } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 6) {
-                    Caption(text: "Endless")
-                    Text("Keep the surface open")
-                        .font(Face.mono(15, weight: .medium))
-                        .foregroundStyle(Ink.body)
-                }
-                Spacer()
-                Image(systemName: "arrow.right")
-                    .foregroundStyle(Ink.accent)
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
             .background(Ink.panel)
-            .overlay(Rectangle().stroke(Ink.rule, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 2).stroke(Ink.accent.opacity(0.55), lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
 
-    private var runeLegend: some View {
+    private var probeLegend: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Caption(text: "Runes")
-            HStack(spacing: 12) {
-                ForEach(Rune.allCases, id: \.self) { rune in
+            Caption(text: "Probes")
+            ForEach(ProbeKind.allCases) { kind in
+                HStack(spacing: 10) {
+                    Image(systemName: kind.glyph)
+                        .font(.system(size: 12))
+                        .foregroundStyle(kind.tint)
+                        .frame(width: 18)
+                    Text(kind.rawValue)
+                        .font(Face.label(11))
+                        .foregroundStyle(Ink.body)
+                        .frame(width: 66, alignment: .leading)
+                    Text(kind.note)
+                        .font(Face.mono(11))
+                        .foregroundStyle(Ink.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+    }
+
+    private var errorLegend: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Caption(text: "Error bodies")
+            HStack(spacing: 16) {
+                ForEach(ErrorKind.allCases, id: \.self) { kind in
                     HStack(spacing: 5) {
-                        Image(systemName: rune.glyph)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(rune.color)
-                        Text(rune.label)
+                        Image(systemName: kind.glyph)
+                            .font(.system(size: 10))
+                            .foregroundStyle(kind.tint)
+                        Text(kind.rawValue.uppercased())
                             .font(Face.label(9))
-                            .tracking(1)
                             .foregroundStyle(Ink.dim)
                     }
                 }
-                Spacer()
             }
         }
-        .padding(.top, 4)
     }
 
     private var rules: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SheetRule()
-            Text("Drag a block into the grid. Fill a row or a column and the layer compiles — it clears, and the chain pays more. Four or more runes of one kind inside a clear pay a patch bonus. The run ends when none of the three blocks fit.")
-                .font(Face.label(10))
+            Caption(text: "How it runs")
+            Text("Three minutes, one shield bar of three, no upgrades outside the run. Every forty-five seconds the field recompiles and you take one patch: faster clocks, sharper probes, an extra shield, a wider pull, a new probe, or a deeper fusion. Survive 3:00 to clear the field.")
+                .font(Face.mono(12))
                 .foregroundStyle(Ink.dim)
-                .lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
+            Text("Best \(max(lastRun, ProgressStore.best)) · Runs \(ProgressStore.runs) · Clears \(ProgressStore.clears) · No timer to buy, no ads, no network")
+                .font(Face.mono(11))
+                .foregroundStyle(Ink.dim)
+                .padding(.top, 6)
         }
-        .padding(.top, 4)
     }
 
     private var footer: some View {
-        HStack {
-            Text("NO TIMER · NO ADS · NO NETWORK")
+        VStack(alignment: .leading, spacing: 4) {
+            SheetRule()
+            Text("Compile Errors · document 05")
                 .font(Face.label(9))
-                .tracking(1.6)
-                .foregroundStyle(Ink.dim.opacity(0.7))
-            Spacer()
+                .foregroundStyle(Ink.dim)
+                .padding(.top, 8)
         }
     }
 }

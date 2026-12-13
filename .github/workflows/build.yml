@@ -2,19 +2,14 @@ name: Build
 
 on:
   push:
-    branches: [main]
-    paths:
-      - "Sources/**"
-      - "Resources/**"
-      - "project.yml"
-      - ".github/workflows/build.yml"
+    branches: [ main ]
   workflow_dispatch:
 
 jobs:
   build:
-    name: Build for simulator and device
+    name: Simulator and device builds
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -24,28 +19,20 @@ jobs:
       - name: Generate project
         run: xcodegen generate
 
-      - name: Build for simulator (unsigned)
+      - name: Build for simulator
         run: |
           set -o pipefail
-          xcodebuild \
-            -project Stack.xcodeproj \
-            -scheme Stack \
-            -configuration Release \
-            -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            build > sim.log 2>&1 || (grep -n "error:" sim.log | head -40; echo "---"; tail -25 sim.log; exit 1)
+          xcodebuild -project Sweep.xcodeproj -scheme Sweep -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > sim.log 2>&1 \
+            || (grep -n "error:" sim.log | head -30; tail -20 sim.log; exit 1)
+          ls -d build/Build/Products/Release-iphonesimulator/Sweep.app
 
       - name: Build for device (unsigned)
         run: |
           set -o pipefail
-          xcodebuild \
-            -project Stack.xcodeproj \
-            -scheme Stack \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build-device \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            build > device.log 2>&1 || (grep -n "error:" device.log | head -40; echo "---"; tail -25 device.log; exit 1)
+          xcodebuild -project Sweep.xcodeproj -scheme Sweep -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > dev.log 2>&1 \
+            || (grep -n "error:" dev.log | head -30; tail -20 dev.log; exit 1)
+          ls -d build/Build/Products/Release-iphoneos/Sweep.app

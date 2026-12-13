@@ -1,4 +1,4 @@
-name: Stack
+name: Sweep
 options:
   bundleIdPrefix: com.lixing
   deploymentTarget:
@@ -15,7 +15,7 @@ settings:
     CODE_SIGN_STYLE: Automatic
 
 targets:
-  Stack:
+  Sweep:
     type: application
     platform: iOS
     sources:
@@ -26,7 +26,7 @@ targets:
     info:
       path: Resources/Info.plist
       properties:
-        CFBundleDisplayName: Compile Errors Stack
+        CFBundleDisplayName: Compile Errors Sweep
         CFBundleShortVersionString: "1.0"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen:
@@ -44,12 +44,12 @@ targets:
         ITSAppUsesNonExemptEncryption: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.lixing.compileerrorsstack
+        PRODUCT_BUNDLE_IDENTIFIER: com.lixing.compileerrorssweep
         TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTS_MACCATALYST: NO
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         GENERATE_INFOPLIST_FILE: NO
-        INFOPLIST_KEY_CFBundleDisplayName: Compile Errors Stack
+        INFOPLIST_KEY_CFBundleDisplayName: Compile Errors Sweep
     scheme:
       testTargets: []
       gatherCoverageData: false
