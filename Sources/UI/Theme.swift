@@ -16,6 +16,7 @@ enum Ink {
     static let accent = Color(red: 0.42, green: 0.95, blue: 1.0)
     static let latent = Color(red: 1.0, green: 0.78, blue: 0.42)
     static let alarm = Color(red: 1.0, green: 0.37, blue: 0.64)
+    static let warn = Color(red: 1.0, green: 0.38, blue: 0.46)
     static let ok = Color(red: 0.55, green: 1.0, blue: 0.69)
 }
 

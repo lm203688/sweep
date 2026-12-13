@@ -86,7 +86,7 @@ struct FieldCanvas: View {
             context.stroke(ring, with: .color(body.kind.tint.opacity(0.9)), lineWidth: 1.5)
             context.fill(ring, with: .color(body.kind.tint.opacity(0.16)))
 
-            let mark = Path()
+            var mark = Path()
             switch body.kind {
             case .syntax:
                 mark.move(to: CGPoint(x: p.x - r * 0.45, y: p.y - r * 0.45))
